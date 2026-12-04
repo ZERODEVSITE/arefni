@@ -21,14 +21,14 @@ object Recorder {
         return d
     }
 
-    fun start(c: Context, num: String) {
+    fun start(c: Context, num: String, source: String = "comm") {
         if (mr != null) return
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + "_" + num.ifEmpty { "hidden" } + ".m4a"
         val f = File(dir(c), name)
         try {
             val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(c) else @Suppress("DEPRECATION") MediaRecorder()
-            r.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+            r.setAudioSource(if (source == "mic") MediaRecorder.AudioSource.MIC else MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             r.setAudioSamplingRate(44100)
