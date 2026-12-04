@@ -1,17 +1,21 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/home.dart';
+import 'screens/incall.dart';
 import 'store.dart';
 import 'ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Store.init();
-  runApp(const ArefniApp());
+  final incall = ui.PlatformDispatcher.instance.defaultRouteName == '/incall';
+  await Store.init(light: incall);
+  runApp(ArefniApp(incall: incall));
 }
 
 class ArefniApp extends StatelessWidget {
-  const ArefniApp({super.key});
+  final bool incall;
+  const ArefniApp({super.key, this.incall = false});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Store.settings,
@@ -26,8 +30,11 @@ class ArefniApp extends StatelessWidget {
             GlobalCupertinoLocalizations.delegate,
           ],
           theme: buildTheme(),
-          builder: (c, child) => GlassBg(child: child!),
-          home: Home(key: ValueKey(Store.settings.lang)),
+          builder: (c, child) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(Store.settings.i('textScale') / 100)),
+            child: GlassBg(child: child!),
+          ),
+          home: incall ? const InCallPage() : Home(key: ValueKey(Store.settings.uiSig)),
         ),
       );
 }

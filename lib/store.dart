@@ -5,21 +5,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'phone_info.dart';
 
-const allPerms = <String>[
-  'android.permission.READ_CONTACTS',
-  'android.permission.WRITE_CONTACTS',
-  'android.permission.READ_CALL_LOG',
-  'android.permission.WRITE_CALL_LOG',
-  'android.permission.READ_PHONE_STATE',
-  'android.permission.READ_PHONE_NUMBERS',
-  'android.permission.CALL_PHONE',
-  'android.permission.ANSWER_PHONE_CALLS',
-  'android.permission.RECORD_AUDIO',
-  'android.permission.READ_SMS',
-  'android.permission.RECEIVE_SMS',
-  'android.permission.BLUETOOTH_CONNECT',
-  'android.permission.POST_NOTIFICATIONS',
-];
+const permNames = <String, List<String>>{
+  'perm_contacts': ['android.permission.READ_CONTACTS', 'android.permission.WRITE_CONTACTS'],
+  'perm_calllog': ['android.permission.READ_CALL_LOG', 'android.permission.WRITE_CALL_LOG'],
+  'perm_phone': ['android.permission.READ_PHONE_STATE', 'android.permission.READ_PHONE_NUMBERS', 'android.permission.CALL_PHONE', 'android.permission.ANSWER_PHONE_CALLS'],
+  'perm_mic': ['android.permission.RECORD_AUDIO'],
+  'perm_sms': ['android.permission.READ_SMS', 'android.permission.SEND_SMS', 'android.permission.RECEIVE_SMS'],
+  'perm_notif': ['android.permission.POST_NOTIFICATIONS'],
+  'perm_bt': ['android.permission.BLUETOOTH_CONNECT'],
+};
+final allPerms = permNames.values.expand((e) => e).toList();
 
 class Native {
   static const _c = MethodChannel('site.zerodev.arefni/native');
@@ -38,23 +33,42 @@ class Native {
   }
 
   static Future<bool> perms(List<String> p) async => (await call<bool>('requestPermissions', {'perms': p})) ?? false;
+
   static Future<void> dial(String n) async {
     await perms(['android.permission.CALL_PHONE']);
     await call('placeCall', n);
   }
+
+  static void listen(Future<dynamic> Function(MethodCall) h) => _c.setMethodCallHandler(h);
 }
 
 class Settings extends ChangeNotifier {
   late SharedPreferences _p;
   static const defs = <String, Object>{
-    'lang': 'ar', 'hidden': false, 'notContacts': false, 'foreign': false, 'spamBlock': true,
-    'dnd': false, 'dndContacts': true, 'record': false, 'dndStart': 1380, 'dndEnd': 420, 'onboarded': false,
+    'lang': 'ar', 'onboarded': false,
+    // protection
+    'hidden': false, 'notContacts': false, 'foreign': false, 'spamBlock': true, 'service': false, 'notifyBlocked': true,
+    // do not disturb
+    'dnd': false, 'dndContacts': true, 'dndStarred': true, 'dndRepeat': true, 'dndMode': 'reject',
+    'dndStart': 1380, 'dndEnd': 420, 'dndDays': 127, 'dndUntil': 0,
+    // recording
+    'record': false, 'recordMode': 'all', 'recordSource': 'comm',
+    // look & behaviour
+    'glass': 50, 'blur': 14, 'iconStyle': 1, 'textScale': 100, 'haptics': true, 'keyTone': true,
+    'showChips': true, 'compact': false,
+    'tabs': 'home,dialer,recents,messages,shield',
+    'tilesOrder': 'dialer,recents,messages,contacts,shield,emergency,recordings,stats,backup,perms,customize,settings,privacy,iconLib',
+    'tilesHidden': '',
   };
   Future<void> init() async => _p = await SharedPreferences.getInstance();
   T get<T>(String k) => (_p.get(k) ?? defs[k]) as T;
   bool b(String k) => get<bool>(k);
   int i(String k) => get<int>(k);
-  String get lang => get<String>('lang');
+  String s(String k) => get<String>(k);
+  String get lang => s('lang');
+  List<String> list(String k) => s(k).split(',').where((e) => e.isNotEmpty).toList();
+  String get uiSig => '$lang|${i('glass')}|${i('blur')}|${i('iconStyle')}|${i('textScale')}|${b('compact')}|${s('tabs')}|${b('showChips')}';
+
   Future<void> set(String k, Object v) async {
     if (v is bool) {
       await _p.setBool(k, v);
@@ -66,6 +80,14 @@ class Settings extends ChangeNotifier {
     notifyListeners();
     Store.sync();
   }
+
+  Future<void> reset(Iterable<String> keys) async {
+    for (final k in keys) {
+      await _p.remove(k);
+    }
+    notifyListeners();
+    Store.sync();
+  }
 }
 
 class Store {
@@ -73,15 +95,27 @@ class Store {
   static late Database db;
   static final Map<String, String> names = {}; // normalized number -> contact name
   static final ValueNotifier<int> rev = ValueNotifier(0); // bumps when lists change
+  static final ValueNotifier<Map<String, dynamic>> roles = ValueNotifier({});
+  static final ValueNotifier<Map<String, String>?> intent = ValueNotifier(null);
+  static final ValueNotifier<String> dialNumber = ValueNotifier('');
 
-  static Future<void> init() async {
+  static Future<void> init({bool light = false}) async {
     await settings.init();
+    if (light) return;
     final dir = await getDatabasesPath();
     db = await openDatabase('$dir/arefni.db', version: 1, onCreate: (d, v) async {
       await d.execute('CREATE TABLE e(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, number TEXT, label TEXT, ts INTEGER, UNIQUE(kind,number))');
     });
+    Native.listen((c) async {
+      if (c.method == 'intent') {
+        intent.value = Map<String, String>.from(c.arguments as Map);
+      }
+      return null;
+    });
     await sync();
   }
+
+  static String smsKey(String a) => RegExp(r'[A-Za-z\u0600-\u06FF]').hasMatch(a) ? a.trim().toLowerCase() : norm(a);
 
   static Future<List<Map<String, dynamic>>> entries(String kind) =>
       db.query('e', where: 'kind=?', whereArgs: [kind], orderBy: 'ts DESC');
@@ -106,6 +140,8 @@ class Store {
 
   static Future<bool> has(String kind, String number) async => (await label(kind, number)) != null;
 
+  static Future<Set<String>> keys(String kind) async => (await entries(kind)).map((e) => e['number'] as String).toSet();
+
   static Future<void> loadContacts() async {
     final l = await Native.list('contacts');
     names.clear();
@@ -114,6 +150,11 @@ class Store {
       if (n.isNotEmpty) names[n] = c['name'] as String? ?? '';
     }
     rev.value++;
+  }
+
+  static Future<void> refreshRoles() async {
+    final r = await Native.call<Map<dynamic, dynamic>>('roleStatus');
+    if (r != null) roles.value = Map<String, dynamic>.from(r);
   }
 
   static String? nameOf(String number) => names[norm(number)];
@@ -129,8 +170,10 @@ class Store {
     final m = {
       'block': of('block'), 'prefix': of('prefix'), 'spam': of('spam'), 'white': of('white'), 'notes': notes,
       'hidden': s.b('hidden'), 'notContacts': s.b('notContacts'), 'foreign': s.b('foreign'), 'spamBlock': s.b('spamBlock'),
-      'dnd': s.b('dnd'), 'dndContacts': s.b('dndContacts'), 'dndStart': s.i('dndStart'), 'dndEnd': s.i('dndEnd'),
-      'record': s.b('record'), 'lang': s.lang,
+      'service': s.b('service'), 'notifyBlocked': s.b('notifyBlocked'),
+      'dnd': s.b('dnd'), 'dndContacts': s.b('dndContacts'), 'dndStarred': s.b('dndStarred'), 'dndRepeat': s.b('dndRepeat'),
+      'dndMode': s.s('dndMode'), 'dndStart': s.i('dndStart'), 'dndEnd': s.i('dndEnd'), 'dndDays': s.i('dndDays'), 'dndUntil': s.i('dndUntil'),
+      'record': s.b('record'), 'recordMode': s.s('recordMode'), 'recordSource': s.s('recordSource'), 'lang': s.lang,
     };
     await Native.call('syncRules', jsonEncode(m));
   }
@@ -139,9 +182,9 @@ class Store {
     final all = await db.query('e');
     final s = <String, Object>{};
     for (final k in Settings.defs.keys) {
-      if (k != 'onboarded') s[k] = settings.get<Object>(k);
+      if (k != 'onboarded' && k != 'dndUntil') s[k] = settings.get<Object>(k);
     }
-    return jsonEncode({'app': 'arefni', 'v': 1, 'entries': all.map((e) => {'kind': e['kind'], 'number': e['number'], 'label': e['label']}).toList(), 'settings': s});
+    return jsonEncode({'app': 'arefni', 'v': 2, 'entries': all.map((e) => {'kind': e['kind'], 'number': e['number'], 'label': e['label']}).toList(), 'settings': s});
   }
 
   static Future<bool> importJson(String text) async {
@@ -152,12 +195,33 @@ class Store {
         await db.insert('e', {'kind': e['kind'], 'number': e['number'], 'label': e['label'] ?? '', 'ts': DateTime.now().millisecondsSinceEpoch},
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
+      final st = j['settings'];
+      if (st is Map) {
+        for (final en in st.entries) {
+          if (Settings.defs.containsKey(en.key) && en.value != null) await settings.set(en.key as String, en.value as Object);
+        }
+      }
       rev.value++;
       await sync();
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Bulk add numbers (one per line or separated by comma/space) to a list kind.
+  static Future<int> bulkAdd(String kind, String text) async {
+    var n = 0;
+    for (final part in text.split(RegExp(r'[\s,;]+'))) {
+      final d = kind == 'prefix' ? digits(part) : norm(part);
+      if (d.length >= (kind == 'prefix' ? 2 : 3)) {
+        await db.insert('e', {'kind': kind, 'number': d, 'label': '', 'ts': DateTime.now().millisecondsSinceEpoch}, conflictAlgorithm: ConflictAlgorithm.replace);
+        n++;
+      }
+    }
+    rev.value++;
+    await sync();
+    return n;
   }
 }
 

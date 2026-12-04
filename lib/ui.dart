@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'dart:ui' show ImageFilter, FontVariation;
 import 'package:flutter/material.dart';
 import 'icons/ai.dart';
 import 'l10n.dart';
@@ -62,19 +62,39 @@ class Glass extends StatelessWidget {
   const Glass({super.key, required this.child, this.padding = const EdgeInsets.all(14), this.radius = 22, this.blur = false, this.tint});
   @override
   Widget build(BuildContext context) {
+    final g = Store.settings.i('glass');
+    final fill = Color.fromARGB((8 + g * 0.34).round(), 255, 255, 255);
+    final edge = Color.fromARGB((20 + g * 0.35).round(), 255, 255, 255);
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        color: tint ?? _glass,
-        border: Border.all(color: _glassEdge, width: 1),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x14FFFFFF), Color(0x04FFFFFF)]),
+        color: tint ?? fill,
+        border: Border.all(color: edge, width: 1),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.fromARGB((10 + g * 0.2).round(), 255, 255, 255), const Color(0x04FFFFFF)]),
       ),
       child: child,
     );
     if (!blur) return box;
-    return ClipRRect(borderRadius: BorderRadius.circular(radius), child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: box));
+    final sigma = Store.settings.i('blur').toDouble();
+    return ClipRRect(borderRadius: BorderRadius.circular(radius), child: BackdropFilter(filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma), child: box));
   }
+}
+
+/// Marks a page that was pushed on top of the tabs so its header shows a back button.
+class Pushed extends InheritedWidget {
+  const Pushed({super.key, required super.child});
+  static bool of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Pushed>() != null;
+  @override
+  bool updateShouldNotify(Pushed old) => false;
+}
+
+class Logo extends StatelessWidget {
+  final double size;
+  final bool icon;
+  const Logo({super.key, this.size = 40, this.icon = false});
+  @override
+  Widget build(BuildContext context) => Image.asset(icon ? 'assets/logo/logo_icon.png' : 'assets/logo/logo.png', width: size, height: size, filterQuality: FilterQuality.high);
 }
 
 class Tap extends StatelessWidget {
@@ -124,7 +144,7 @@ class Hdr extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
         child: Row(children: [
-          if (back) ...[
+          if (back || Pushed.of(context)) ...[
             Tap(onTap: () => Navigator.pop(context), radius: 14, child: Padding(padding: const EdgeInsets.all(6), child: Ai(isAr ? 'chevR' : 'chevL', size: 26))),
             const SizedBox(width: 6),
           ],
@@ -225,7 +245,8 @@ class Empty extends StatelessWidget {
 }
 
 /// Info chips for a number: kind, operator, governorate, contact, spam, etc.
-List<Widget> infoChips(String number, {bool spam = false}) {
+List<Widget> infoChips(String number, {bool spam = false, bool force = false}) {
+  if (!force && !Store.settings.b('showChips') && !spam) return <Widget>[];
   final i = describe(number);
   final ar = isAr;
   final out = <Widget>[];
@@ -237,7 +258,7 @@ List<Widget> infoChips(String number, {bool spam = false}) {
     case 'emergency': out.add(Pill(tr('emergencyNum'), icon: 'alert', color: kRed)); break;
     case 'intl': out.add(Pill(tr('intl'), icon: 'globe', color: const Color(0xFFF59E0B))); break;
   }
-  if (i.op != null) out.add(Pill(i.op![ar ? 0 : 1], icon: 'signalDot'));
+  if (i.op != null) out.add(Pill(i.op![ar ? 0 : 1], icon: 'signal'));
   if (i.area != null) out.add(Pill(i.area![ar ? 0 : 1], icon: 'pin'));
   if (spam) out.add(Pill(tr('spamTab'), icon: 'alert', color: kRed));
   return out;
