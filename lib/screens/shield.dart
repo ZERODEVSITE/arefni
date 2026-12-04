@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../icons/ai.dart';
 import '../l10n.dart';
+import '../phone_info.dart';
 import '../store.dart';
 import '../ui.dart';
 import 'number_page.dart';
