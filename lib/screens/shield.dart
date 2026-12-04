@@ -1,0 +1,167 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import '../icons/ai.dart';
+import '../l10n.dart';
+import '../store.dart';
+import '../ui.dart';
+import 'number_page.dart';
+
+class ShieldPage extends StatefulWidget {
+  const ShieldPage({super.key});
+  @override
+  State<ShieldPage> createState() => _ShieldPageState();
+}
+
+class _ShieldPageState extends State<ShieldPage> {
+  int tab = 0;
+  static const tabs = [['block', 'blockedTab', 'ban'], ['prefix', 'prefixTab', 'filter'], ['spam', 'spamTab', 'alert'], ['white', 'whiteTab', 'checkCircle'], ['log', 'logTab', 'list'], ['wangiri', 'wangiriTab', 'phoneMissed']];
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.settings;
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) => Column(children: [
+        Hdr(tr('shield'), actions: const [Ai('shieldCheck', size: 30, color: kBlue)]),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Glass(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), child: Column(children: [
+            SwitchRow(icon: 'eyeOff', title: tr('blockHidden'), value: s.b('hidden'), onChanged: (v) => s.set('hidden', v)),
+            SwitchRow(icon: 'userPlus', title: tr('blockNotContacts'), value: s.b('notContacts'), onChanged: (v) => s.set('notContacts', v)),
+            SwitchRow(icon: 'globe', title: tr('blockForeign'), value: s.b('foreign'), onChanged: (v) => s.set('foreign', v)),
+            SwitchRow(icon: 'alert', title: tr('blockSpam'), value: s.b('spamBlock'), onChanged: (v) => s.set('spamBlock', v)),
+            SwitchRow(icon: 'moon', title: tr('dnd'), sub: s.b('dnd') ? '${_t(s.i('dndStart'))}  -  ${_t(s.i('dndEnd'))}' : null, value: s.b('dnd'), onChanged: (v) => s.set('dnd', v)),
+          ])),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 44,
+          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: [
+            for (var i = 0; i < tabs.length; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Tap(radius: 20, onTap: () => setState(() => tab = i), child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: tab == i ? const Color(0x333B82F6) : const Color(0x0FFFFFFF), border: Border.all(color: tab == i ? kBlue : const Color(0x1FFFFFFF))),
+                  child: Row(children: [Ai(tabs[i][2], size: 16, color: tab == i ? kBlue : kMuted), const SizedBox(width: 6), Text(tr(tabs[i][1]), style: TextStyle(color: tab == i ? kBlue : kText, fontWeight: FontWeight.w600))]),
+                )),
+              ),
+          ]),
+        ),
+        Expanded(child: KeyedSubtree(key: ValueKey(tab), child: (tab == 4 || tab == 5) ? LogList(onlyWangiri: tab == 5) : EntryList(kind: tabs[tab][0]))),
+      ]),
+    );
+  }
+}
+
+String _t(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+
+class EntryList extends StatefulWidget {
+  final String kind;
+  const EntryList({super.key, required this.kind});
+  @override
+  State<EntryList> createState() => _EntryListState();
+}
+
+class _EntryListState extends State<EntryList> {
+  List<Map<String, dynamic>> items = [];
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final l = await Store.entries(widget.kind);
+    if (mounted) setState(() => items = l);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefix = widget.kind == 'prefix';
+    return Stack(children: [
+      items.isEmpty ? const Empty() : ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 90), itemCount: items.length,
+        itemBuilder: (_, i) {
+          final e = items[i];
+          final num = e['number'] as String;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Tap(
+              onTap: prefix ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => NumberPage(number: num))).then((_) => load()),
+              child: Glass(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [
+                Ai(prefix ? 'filter' : 'phone', size: 20, color: kBlue), const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Directionality(textDirection: TextDirection.ltr, child: Text(prefix ? '$num*' : num, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
+                  if ((e['label'] as String?)?.isNotEmpty ?? false) Text(e['label'] as String, style: const TextStyle(color: kMuted, fontSize: 12)),
+                ])),
+                Tap(radius: 18, onTap: () async { await Store.del(widget.kind, num); load(); }, child: const Padding(padding: EdgeInsets.all(8), child: Ai('trash', size: 20, color: kRed))),
+              ])),
+            ),
+          );
+        },
+      ),
+      Positioned(
+        bottom: 16, right: 18, left: 18,
+        child: Align(alignment: AlignmentDirectional.centerEnd, child: GButton(icon: 'plus', label: tr('add'), primary: true, onTap: () async {
+          final v = await askText(context, tr('add'), hint: prefix ? tr('prefixHint') : tr('number'), number: true);
+          if (v == null || digits(v).isEmpty) return;
+          await Store.put(widget.kind, prefix ? digits(v) : norm(v));
+          load();
+        })),
+      ),
+    ]);
+  }
+}
+
+class LogList extends StatefulWidget {
+  final bool onlyWangiri;
+  const LogList({super.key, required this.onlyWangiri});
+  @override
+  State<LogList> createState() => _LogListState();
+}
+
+class _LogListState extends State<LogList> {
+  List<dynamic> items = [];
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final raw = await Native.call<String>('blockedLog');
+    final l = jsonDecode(raw ?? '[]') as List;
+    if (mounted) setState(() => items = widget.onlyWangiri ? l.where((e) => e['r'] == 'wangiri').toList() : l);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Expanded(
+          child: items.isEmpty ? const Empty() : ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8), itemCount: items.length,
+            itemBuilder: (_, i) {
+              final e = items[i];
+              final n = e['n'] as String;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Tap(
+                  onTap: n.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => NumberPage(number: n))),
+                  child: Glass(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [
+                    const Ai('shieldCheck', size: 20, color: kBlue), const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Directionality(textDirection: TextDirection.ltr, child: Text(n.isEmpty ? tr('hiddenNum') : n, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
+                      Text('${tr('r_${e['r']}')}  |  ${fmtDate(e['t'] as int)}', style: const TextStyle(color: kMuted, fontSize: 12)),
+                    ])),
+                  ])),
+                ),
+              );
+            },
+          ),
+        ),
+        if (items.isNotEmpty) Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: GButton(icon: 'trash', label: tr('clear'), onTap: () async { await Native.call('clearBlockedLog'); load(); }),
+        ),
+      ]);
+}
