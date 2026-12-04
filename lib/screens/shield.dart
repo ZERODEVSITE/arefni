@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../icons/ai.dart';
 import '../l10n.dart';
 import '../phone_info.dart';
 import '../store.dart';
 import '../ui.dart';
+import 'dnd.dart';
 import 'number_page.dart';
+import 'pages.dart';
 
 class ShieldPage extends StatefulWidget {
   const ShieldPage({super.key});
@@ -31,7 +34,23 @@ class _ShieldPageState extends State<ShieldPage> {
             SwitchRow(icon: 'userPlus', title: tr('blockNotContacts'), value: s.b('notContacts'), onChanged: (v) => s.set('notContacts', v)),
             SwitchRow(icon: 'globe', title: tr('blockForeign'), value: s.b('foreign'), onChanged: (v) => s.set('foreign', v)),
             SwitchRow(icon: 'alert', title: tr('blockSpam'), value: s.b('spamBlock'), onChanged: (v) => s.set('spamBlock', v)),
-            SwitchRow(icon: 'moon', title: tr('dnd'), sub: s.b('dnd') ? '${_t(s.i('dndStart'))}  -  ${_t(s.i('dndEnd'))}' : null, value: s.b('dnd'), onChanged: (v) => s.set('dnd', v)),
+            SwitchRow(icon: 'headset', title: tr('blockService'), sub: tr('blockServiceSub'), value: s.b('service'), onChanged: (v) => s.set('service', v)),
+            SwitchRow(icon: 'bell', title: tr('notifyBlocked'), value: s.b('notifyBlocked'), onChanged: (v) => s.set('notifyBlocked', v)),
+            Padding(padding: const EdgeInsets.only(top: 4, bottom: 6), child: Tap(
+              radius: 16, onTap: () => openDnd(context),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), color: dndNow() ? const Color(0x333B82F6) : const Color(0x0FFFFFFF), border: Border.all(color: dndNow() ? kBlue : const Color(0x1FFFFFFF))),
+                child: Row(children: [
+                  Ai(dndNow() ? 'moonStars' : 'moon', size: 24, color: dndNow() ? kBlue : kMuted), const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tr('dnd'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(dndNow() ? tr('dndActiveNow') : (s.b('dnd') ? '${fmtMin(s.i('dndStart'))}  -  ${fmtMin(s.i('dndEnd'))}' : tr('dndInactive')), style: const TextStyle(color: kMuted, fontSize: 12)),
+                  ])),
+                  Ai(isAr ? 'chevL' : 'chevR', size: 18, color: kMuted),
+                ]),
+              ),
+            )),
           ])),
         ),
         const SizedBox(height: 10),
@@ -55,7 +74,6 @@ class _ShieldPageState extends State<ShieldPage> {
   }
 }
 
-String _t(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
 
 class EntryList extends StatefulWidget {
   final String kind;
@@ -104,12 +122,27 @@ class _EntryListState extends State<EntryList> {
       ),
       Positioned(
         bottom: 16, right: 18, left: 18,
-        child: Align(alignment: AlignmentDirectional.centerEnd, child: GButton(icon: 'plus', label: tr('add'), primary: true, onTap: () async {
-          final v = await askText(context, tr('add'), hint: prefix ? tr('prefixHint') : tr('number'), number: true);
-          if (v == null || digits(v).isEmpty) return;
-          await Store.put(widget.kind, prefix ? digits(v) : norm(v));
-          load();
-        })),
+        child: Row(children: [
+          GButton(icon: 'clipboard', label: tr('importList'), onTap: () async {
+            final t = await askText(context, tr('importListHint'), hint: '0100..., 0111...', number: false, initial: await clipText());
+            if (t == null || t.isEmpty) return;
+            final n = await Store.bulkAdd(widget.kind, t);
+            if (context.mounted) toast(context, '${tr('added')}: $n');
+            load();
+          }),
+          const SizedBox(width: 8),
+          GButton(icon: 'copy', label: tr('exportList'), onTap: () async {
+            await Clipboard.setData(ClipboardData(text: items.map((e) => e['number']).join('\n')));
+            if (context.mounted) toast(context, tr('copied'));
+          }),
+          const Spacer(),
+          GButton(icon: 'plus', label: tr('add'), primary: true, onTap: () async {
+            final v = await askText(context, tr('add'), hint: prefix ? tr('prefixHint') : tr('number'), number: true);
+            if (v == null || digits(v).isEmpty) return;
+            await Store.put(widget.kind, prefix ? digits(v) : norm(v));
+            load();
+          }),
+        ]),
       ),
     ]);
   }

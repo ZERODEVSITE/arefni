@@ -1,34 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../icons/ai.dart';
-import '../icons/icon_data.dart';
+import '../icons/app_icons.dart';
 import '../l10n.dart';
 import '../phone_info.dart';
 import '../store.dart';
 import '../ui.dart';
 import 'number_page.dart';
-import 'settings.dart';
 
 void _go(BuildContext c, Widget w) => Navigator.push(c, MaterialPageRoute(builder: (_) => w));
-
-class MorePage extends StatelessWidget {
-  const MorePage({super.key});
-  @override
-  Widget build(BuildContext context) => Column(children: [
-        Hdr(tr('more')),
-        Expanded(
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-            NavTile(icon: 'book', title: tr('contacts'), onTap: () => _go(context, const ContactsPage())),
-            NavTile(icon: 'wave', title: tr('recordings'), sub: tr('folderNote'), onTap: () => _go(context, const RecordingsPage())),
-            NavTile(icon: 'sms', title: tr('smsScan'), onTap: () => _go(context, const SmsScanPage())),
-            NavTile(icon: 'chart', title: tr('stats'), onTap: () => _go(context, const StatsPage())),
-            NavTile(icon: 'upload', title: tr('backup'), sub: tr('backupNote'), onTap: () => _go(context, const BackupPage())),
-            NavTile(icon: 'star', title: tr('iconLib'), sub: '${kIcons.length}', onTap: () => _go(context, const IconGallery())),
-            NavTile(icon: 'sliders', title: tr('settings'), onTap: () => _go(context, const SettingsPage())),
-          ]),
-        ),
-      ]);
-}
 
 class ContactsPage extends StatefulWidget {
   const ContactsPage({super.key});
@@ -128,68 +108,6 @@ class _RecordingsPageState extends State<RecordingsPage> {
             );
           },
         ),
-      );
-}
-
-class SmsScanPage extends StatefulWidget {
-  const SmsScanPage({super.key});
-  @override
-  State<SmsScanPage> createState() => _SmsScanPageState();
-}
-
-class _SmsScanPageState extends State<SmsScanPage> {
-  List<Map<String, dynamic>> flagged = [];
-  bool loading = true;
-  static final _kw = RegExp(r'(عرض|خصم|اشترك|ربحت|جائزة|مجاني|كود الخصم|offer|promo|win|free|discount|sale)', caseSensitive: false);
-  @override
-  void initState() {
-    super.initState();
-    scan();
-  }
-
-  Future<void> scan() async {
-    await Native.perms(['android.permission.READ_SMS']);
-    final l = await Native.list('sms', {'limit': 400});
-    final out = <Map<String, dynamic>>[];
-    for (final m in l) {
-      final a = m['address'] as String, b = m['body'] as String;
-      final reasons = <String>[];
-      if (a.isNotEmpty && RegExp(r'[A-Za-z]').hasMatch(a)) reasons.add('reasonAlpha');
-      if (_kw.hasMatch(b)) reasons.add('reasonKeyword');
-      if (RegExp(r'https?://|www\.', caseSensitive: false).hasMatch(b)) reasons.add('reasonLink');
-      if (reasons.isNotEmpty && Store.nameOf(a) == null) out.add({...m, 'reasons': reasons});
-    }
-    if (mounted) setState(() { flagged = out; loading = false; });
-  }
-
-  @override
-  Widget build(BuildContext context) => Pg(
-        title: tr('smsScan'),
-        child: loading ? const Center(child: CircularProgressIndicator()) : Column(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Row(children: [const Ai('info', size: 16, color: kMuted), const SizedBox(width: 6), Expanded(child: Text(tr('smsNote'), style: const TextStyle(color: kMuted, fontSize: 12)))])),
-          Expanded(
-            child: flagged.isEmpty ? const Empty(icon: 'sms') : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), itemCount: flagged.length,
-              itemBuilder: (_, i) {
-                final m = flagged[i];
-                final a = m['address'] as String;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(child: Directionality(textDirection: TextDirection.ltr, child: Text(a, style: const TextStyle(fontWeight: FontWeight.w700)))),
-                      if (digits(a).isNotEmpty) Tap(radius: 16, onTap: () async { await Store.put('spam', norm(a)); if (mounted) toast(context, tr('done')); }, child: const Padding(padding: EdgeInsets.all(6), child: Ai('alert', size: 20, color: kRed))),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text(m['body'] as String, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kMuted, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 6, runSpacing: 6, children: [for (final r in (m['reasons'] as List)) Pill(tr(r as String), icon: 'tag')]),
-                  ])),
-                );
-              },
-            ),
-          ),
-        ]),
       );
 }
 
@@ -305,7 +223,7 @@ class IconGallery extends StatelessWidget {
   const IconGallery({super.key});
   @override
   Widget build(BuildContext context) {
-    final keys = kIcons.keys.toList();
+    final keys = kIconSet.keys.toList();
     return Pg(
       title: tr('iconLib'),
       child: GridView.builder(

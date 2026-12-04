@@ -60,7 +60,7 @@ class _NumberPageState extends State<NumberPage> {
           Directionality(textDirection: TextDirection.ltr, child: Text(hidden ? '' : widget.number, style: const TextStyle(fontSize: 22, fontVariations: [FontVariation('wght', 600)]))),
           const SizedBox(height: 10),
           Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
-            ...infoChips(widget.number, spam: spam),
+            ...infoChips(widget.number, spam: spam, force: true),
             if (name == null && !hidden) Pill(tr('unsaved'), icon: 'userPlus', color: kMuted),
             if (blocked) Pill(tr('blockedTab'), icon: 'ban', color: kRed),
             if (white) Pill(tr('whiteTab'), icon: 'checkCircle', color: const Color(0xFF22C55E)),
