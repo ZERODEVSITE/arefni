@@ -1,0 +1,21 @@
+name: arefni
+description: عرّفني - Arefni. Offline caller ID, call blocker and dialer for Egypt.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  sqflite: ^2.3.3
+  shared_preferences: ^2.2.3
+  url_launcher: ^6.3.0
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo.ttf
